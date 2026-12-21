@@ -222,7 +222,7 @@ function showApp(session){
   $("auth").hidden=!!session;$("app").hidden=!session;
   const id=session?session.user.id:null;
   if(id===uid)return;uid=id;
-  if(session){$("who").textContent=session.user.email;load()}else{S.entries=[];render()}
+  if(session){$("who").textContent=(session.user.email||"").replace(/@gmail\.com$/i,"");load()}else{S.entries=[];render()}
 }
 sb.auth.onAuthStateChange((_e,s)=>showApp(s));
 function authMsg(t){$("amsg").textContent=t}
