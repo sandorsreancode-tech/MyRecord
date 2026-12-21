@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Daily Ledger</title>
-<meta name="claude:search" content="A daily income and expense tracker. Add money coming in and going out, see each day's net, monthly totals and a spending breakdown by category. Looks like a clean paper ledger. Similar to a budget book or personal finance tracker. Data stays in the browser.">
 <style>
 :root{
   --bg:#eef1ee;--surface:#fbfcfa;--ink:#1c2a26;--muted:#5f6f69;--line:#d2dad5;
@@ -63,13 +62,33 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
 .empty{padding:28px 16px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
 @media (max-width:480px){.cat{grid-template-columns:78px 1fr auto}.row{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+[hidden]{display:none!important}
+.auth{max-width:380px;margin:12vh auto 0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:24px}
+.auth h1{margin-bottom:4px}.auth p{color:var(--muted);margin:0 0 16px}
+.auth .full{margin-bottom:12px}
+.alt{width:100%;min-height:46px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:none}
+.who{font-size:.85rem;color:var(--muted)}
+.out-btn{min-height:44px;border:1px solid var(--line);border-radius:6px;background:none;padding:0 12px}
 </style>
 </head>
 <body>
+<div class="auth" id="auth" hidden>
+  <h1>Daily Ledger</h1>
+  <p>Log in to see your income and expenses.</p>
+  <form id="alogin">
+    <div class="full"><label for="aemail">Email</label><input type="email" id="aemail" autocomplete="email" required></div>
+    <div class="full"><label for="apass">Password</label><input type="password" id="apass" autocomplete="current-password" minlength="6" required></div>
+    <p class="err" id="amsg" role="alert"></p>
+    <button class="go" type="submit">Log in</button>
+    <button class="alt" type="button" id="asignup">Create account</button>
+  </form>
+</div>
+<div id="app" hidden>
 <div class="wrap">
   <header>
     <h1>Daily Ledger</h1>
     <div class="tools">
+      <span class="who" id="who"></span><button class="out-btn" type="button" id="logout">Log out</button>
       <label class="sr" for="month" style="position:absolute;left:-999px">Month</label>
       <input type="month" id="month">
       <label class="sr" for="cur" style="position:absolute;left:-999px">Currency</label>
@@ -104,14 +123,19 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
   <section class="cats" id="cats" aria-label="Spending by category"></section>
   <section id="days" aria-label="Entries by day"></section>
 </div>
+</div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
+const SUPABASE_URL="igkhvynuytzlzvwgerrt";
+const SUPABASE_KEY="eu-west-1";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const CATS={expense:["Food","Transport","Rent","Bills","Shopping","Health","Other"],income:["Salary","Sales","Gift","Other"]};
-const KEY="daily-ledger-v1";
+const KEY="daily-ledger-cur";
 let S={entries:[],cur:"USD"};
-try{const r=localStorage.getItem(KEY);if(r){const p=JSON.parse(r);if(p&&Array.isArray(p.entries))S=p}}catch(e){}
+try{S.cur=localStorage.getItem(KEY)||"USD"}catch(e){}
 const $=id=>document.getElementById(id);
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,S.cur)}catch(e){}};
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 function fmt(n){
   if(S.cur==="KHR")return Math.round(n).toLocaleString("en-US")+" ៛";
@@ -125,7 +149,7 @@ function fillCats(){
 }
 function render(){
   const m=$("month").value;
-  const list=S.entries.filter(e=>e.date.startsWith(m)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  const list=S.entries.filter(e=>e.date.startsWith(m)).sort((a,b)=>b.date.localeCompare(a.date)||String(b.created_at).localeCompare(String(a.created_at)));
   let inc=0,out=0;const byCat={};
   list.forEach(e=>{if(e.type==="income")inc+=e.amt;else{out+=e.amt;byCat[e.cat]=(byCat[e.cat]||0)+e.amt}});
   $("sIn").textContent=fmt(inc);$("sOut").textContent=fmt(out);
@@ -158,7 +182,7 @@ function render(){
       r.appendChild(l);
       r.appendChild(el("span","num "+(e.type==="income"?"in":"out"),(e.type==="income"?"+":"−")+fmt(e.amt)));
       const x=el("button","del","✕");x.type="button";x.setAttribute("aria-label","Delete "+e.cat+" entry");
-      x.onclick=()=>{S.entries=S.entries.filter(z=>z.id!==e.id);save();render()};
+      x.onclick=async()=>{const r=await sb.from("entries").delete().eq("id",e.id);if(r.error)$("err").textContent=r.error.message;load()};
       r.appendChild(x);box.appendChild(r);
     });
     days.appendChild(box);
@@ -171,17 +195,46 @@ fillCats();
 document.querySelectorAll("input[name=type]").forEach(r=>r.addEventListener("change",fillCats));
 $("month").addEventListener("change",render);
 $("cur").addEventListener("change",e=>{S.cur=e.target.value;save();render()});
-$("f").addEventListener("submit",ev=>{
+
+async function load(){
+  const r=await sb.from("entries").select("*").order("date",{ascending:false});
+  if(r.error){$("err").textContent="Could not load entries: "+r.error.message;return}
+  S.entries=(r.data||[]).map(e=>({...e,amt:Number(e.amt)}));render();
+}
+let uid=null;
+function showApp(session){
+  $("auth").hidden=!!session;$("app").hidden=!session;
+  const id=session?session.user.id:null;
+  if(id===uid)return;uid=id;
+  if(session){$("who").textContent=session.user.email;load()}else{S.entries=[];render()}
+}
+sb.auth.onAuthStateChange((_e,s)=>showApp(s));
+function authMsg(t){$("amsg").textContent=t}
+$("alogin").addEventListener("submit",async ev=>{
+  ev.preventDefault();authMsg("");
+  const r=await sb.auth.signInWithPassword({email:$("aemail").value.trim(),password:$("apass").value});
+  if(r.error)authMsg(r.error.message);
+});
+$("asignup").addEventListener("click",async()=>{
+  authMsg("");
+  const email=$("aemail").value.trim(),password=$("apass").value;
+  if(!email||password.length<6){authMsg("Enter an email and a password of at least 6 characters.");return}
+  const r=await sb.auth.signUp({email,password});
+  if(r.error)authMsg(r.error.message);
+  else if(!r.data.session)authMsg("Account created. Check your email to confirm, then log in.");
+});
+$("logout").addEventListener("click",()=>sb.auth.signOut());
+$("f").addEventListener("submit",async ev=>{
   ev.preventDefault();
   const amt=parseFloat($("amt").value),date=$("date").value;
   if(!date){$("err").textContent="Choose a date.";return}
   if(!(amt>0)){$("err").textContent="Enter an amount greater than 0.";return}
   $("err").textContent="";
-  S.entries.push({id:Date.now(),date,type:document.querySelector('input[name=type]:checked').value,cat:$("cat").value,amt,note:$("note").value.trim()});
-  save();$("amt").value="";$("note").value="";
-  $("month").value=date.slice(0,7);render();$("amt").focus();
+  const r=await sb.from("entries").insert({date,type:document.querySelector('input[name=type]:checked').value,cat:$("cat").value,amt,note:$("note").value.trim()});
+  if(r.error){$("err").textContent="Could not save: "+r.error.message;return}
+  $("amt").value="";$("note").value="";
+  $("month").value=date.slice(0,7);await load();$("amt").focus();
 });
-render();
 </script>
 </body>
 </html>
