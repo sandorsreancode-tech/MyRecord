@@ -110,7 +110,7 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
     </div>
     <div class="row">
       <div><label for="date">Date</label><input type="date" id="date" required></div>
-      <div><label for="amt">Amount</label><input type="number" id="amt" inputmode="decimal" min="0" step="any" placeholder="0" required></div>
+      <div><label for="amt" id="amtLabel">Amount</label><input type="number" id="amt" inputmode="decimal" min="0" step="any" placeholder="0" required></div>
     </div>
     <div class="row">
       <div><label for="cat">Category</label><select id="cat"></select></div>
@@ -132,13 +132,14 @@ const SUPABASE_KEY="sb_publishable_fxpslE-fMmQfe121awDZLA_9k2TmUen";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const CATS={expense:["Food","Transport","Rent","Bills","Shopping","Health","Other"],income:["Salary","Sales","Gift","Other"]};
 const KEY="daily-ledger-cur";
+const RATE=4000; // 1 USD = 4000 KHR
 let S={entries:[],cur:"USD"};
 try{S.cur=localStorage.getItem(KEY)||"USD"}catch(e){}
 const $=id=>document.getElementById(id);
 const save=()=>{try{localStorage.setItem(KEY,S.cur)}catch(e){}};
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 function fmt(n){
-  if(S.cur==="KHR")return Math.round(n).toLocaleString("en-US")+" ៛";
+  if(S.cur==="KHR")return Math.round(n*RATE).toLocaleString("en-US")+" ៛";
   return n.toLocaleString("en-US",{style:"currency",currency:"USD"});
 }
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
@@ -188,13 +189,15 @@ function render(){
     days.appendChild(box);
   });
 }
+function updateAmtLabel(){$("amtLabel").textContent="Amount ("+(S.cur==="KHR"?"៛ KHR":"$ USD")+")"}
+updateAmtLabel();
 $("date").value=today();
 $("month").value=today().slice(0,7);
 $("cur").value=S.cur;
 fillCats();
 document.querySelectorAll("input[name=type]").forEach(r=>r.addEventListener("change",fillCats));
 $("month").addEventListener("change",render);
-$("cur").addEventListener("change",e=>{S.cur=e.target.value;save();render()});
+$("cur").addEventListener("change",e=>{S.cur=e.target.value;save();updateAmtLabel();render()});
 
 async function load(){
   const r=await sb.from("entries").select("*").order("date",{ascending:false});
@@ -226,9 +229,10 @@ $("asignup").addEventListener("click",async()=>{
 $("logout").addEventListener("click",()=>sb.auth.signOut());
 $("f").addEventListener("submit",async ev=>{
   ev.preventDefault();
-  const amt=parseFloat($("amt").value),date=$("date").value;
+  const typed=parseFloat($("amt").value),date=$("date").value;
   if(!date){$("err").textContent="Choose a date.";return}
-  if(!(amt>0)){$("err").textContent="Enter an amount greater than 0.";return}
+  if(!(typed>0)){$("err").textContent="Enter an amount greater than 0.";return}
+  const amt=S.cur==="KHR"?typed/RATE:typed; // always store USD
   $("err").textContent="";
   const r=await sb.from("entries").insert({date,type:document.querySelector('input[name=type]:checked').value,cat:$("cat").value,amt,note:$("note").value.trim()});
   if(r.error){$("err").textContent="Could not save: "+r.error.message;return}
