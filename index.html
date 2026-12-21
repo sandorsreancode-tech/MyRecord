@@ -68,6 +68,8 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
 .auth .full{margin-bottom:12px}
 .alt{width:100%;min-height:46px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:none}
 .who{font-size:.85rem;color:var(--muted)}
+.rem{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:4px;cursor:pointer}
+.rem input{width:20px;height:20px;min-height:0;padding:0;margin:0}
 .out-btn{min-height:44px;border:1px solid var(--line);border-radius:6px;background:none;padding:0 12px}
 </style>
 </head>
@@ -78,6 +80,7 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
   <form id="alogin">
     <div class="full"><label for="aemail">Email</label><input type="email" id="aemail" autocomplete="email" required></div>
     <div class="full"><label for="apass">Password</label><input type="password" id="apass" autocomplete="current-password" minlength="6" required></div>
+    <label class="rem" for="arem"><input type="checkbox" id="arem" checked> Remember me</label>
     <p class="err" id="amsg" role="alert"></p>
     <button class="go" type="submit">Log in</button>
     <button class="alt" type="button" id="asignup">Create account</button>
@@ -129,7 +132,16 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
 <script>
 const SUPABASE_URL="https://igkhvynuytzlzvwgerrt.supabase.co";
 const SUPABASE_KEY="sb_publishable_fxpslE-fMmQfe121awDZLA_9k2TmUen";
-const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}); // stay signed in
+const RM="daily-ledger-remember";
+const wantsRemember=()=>{try{return localStorage.getItem(RM)!=="0"}catch(e){return true}};
+const setRemember=v=>{try{localStorage.setItem(RM,v?"1":"0")}catch(e){}};
+// Remember me ON -> localStorage (stays signed in). OFF -> sessionStorage (signed out when the tab/browser closes).
+const authStorage={
+  getItem(k){try{return localStorage.getItem(k)??sessionStorage.getItem(k)}catch(e){return null}},
+  setItem(k,v){try{const keep=wantsRemember();(keep?localStorage:sessionStorage).setItem(k,v);(keep?sessionStorage:localStorage).removeItem(k)}catch(e){}},
+  removeItem(k){try{localStorage.removeItem(k);sessionStorage.removeItem(k)}catch(e){}}
+};
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storage:authStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const CATS={expense:["Food","Transport","Rent","Bills","Shopping","Health","Other"],income:["Salary","Sales","Gift","Other"]};
 const KEY="daily-ledger-cur";
 const RATE=4000; // 1 USD = 4000 KHR
@@ -191,6 +203,7 @@ function render(){
 }
 function updateAmtLabel(){$("amtLabel").textContent="Amount ("+(S.cur==="KHR"?"៛ KHR":"$ USD")+")"}
 updateAmtLabel();
+$("arem").checked=wantsRemember();
 $("date").value=today();
 $("month").value=today().slice(0,7);
 $("cur").value=S.cur;
@@ -214,12 +227,12 @@ function showApp(session){
 sb.auth.onAuthStateChange((_e,s)=>showApp(s));
 function authMsg(t){$("amsg").textContent=t}
 $("alogin").addEventListener("submit",async ev=>{
-  ev.preventDefault();authMsg("");
+  ev.preventDefault();authMsg("");setRemember($("arem").checked);
   const r=await sb.auth.signInWithPassword({email:$("aemail").value.trim(),password:$("apass").value});
   if(r.error)authMsg(r.error.message);
 });
 $("asignup").addEventListener("click",async()=>{
-  authMsg("");
+  authMsg("");setRemember($("arem").checked);
   const email=$("aemail").value.trim(),password=$("apass").value;
   if(!email||password.length<6){authMsg("Enter an email and a password of at least 6 characters.");return}
   const r=await sb.auth.signUp({email,password});
