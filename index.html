@@ -78,7 +78,7 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
   <h1>Daily Ledger</h1>
   <p>Log in to see your income and expenses.</p>
   <form id="alogin">
-    <div class="full"><label for="aemail">Email</label><input type="email" id="aemail" autocomplete="email" required></div>
+    <div class="full"><label for="aemail">Email</label><input type="text" id="aemail" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="email" placeholder="name or name@gmail.com" required></div>
     <div class="full"><label for="apass">Password</label><input type="password" id="apass" autocomplete="current-password" minlength="6" required></div>
     <label class="rem" for="arem"><input type="checkbox" id="arem" checked> Remember me</label>
     <p class="err" id="amsg" role="alert"></p>
@@ -132,6 +132,8 @@ form{background:var(--surface);border:1px solid var(--line);border-radius:8px;pa
 <script>
 const SUPABASE_URL="https://igkhvynuytzlzvwgerrt.supabase.co";
 const SUPABASE_KEY="sb_publishable_fxpslE-fMmQfe121awDZLA_9k2TmUen";
+// If only a name is typed (no @), assume @gmail.com
+const normEmail=()=>{const v=document.getElementById("aemail").value.trim();return v&&!v.includes("@")?v+"@gmail.com":v};
 const RM="daily-ledger-remember";
 const wantsRemember=()=>{try{return localStorage.getItem(RM)!=="0"}catch(e){return true}};
 const setRemember=v=>{try{localStorage.setItem(RM,v?"1":"0")}catch(e){}};
@@ -228,12 +230,12 @@ sb.auth.onAuthStateChange((_e,s)=>showApp(s));
 function authMsg(t){$("amsg").textContent=t}
 $("alogin").addEventListener("submit",async ev=>{
   ev.preventDefault();authMsg("");setRemember($("arem").checked);
-  const r=await sb.auth.signInWithPassword({email:$("aemail").value.trim(),password:$("apass").value});
+  const r=await sb.auth.signInWithPassword({email:normEmail(),password:$("apass").value});
   if(r.error)authMsg(r.error.message);
 });
 $("asignup").addEventListener("click",async()=>{
   authMsg("");setRemember($("arem").checked);
-  const email=$("aemail").value.trim(),password=$("apass").value;
+  const email=normEmail(),password=$("apass").value;
   if(!email||password.length<6){authMsg("Enter an email and a password of at least 6 characters.");return}
   const r=await sb.auth.signUp({email,password});
   if(r.error)authMsg(r.error.message);
